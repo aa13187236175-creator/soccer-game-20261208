@@ -8,7 +8,7 @@
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { closeSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -45,6 +45,41 @@ try {
   // grader keeps a run's output from you, so a local run (above) is where you read this before you submit.
   console.error(refusalReport(out, 'game', caps, err));
   process.exitCode = 1;
+}
+
+// The grader runs this program twice and demands byte-identical output, so
+// verify the hand-in here, while the run's own output is still readable:
+// the dossier parses, stays inside its byte cap, and the game it describes
+// actually landed in /output.
+verifyOutput(out);
+
+function verifyOutput(outDir: string): void {
+  const dossierPath = join(outDir, 'dossier.json');
+  const dossierBytes = statSync(dossierPath).size;
+  if (dossierBytes > 1572864) {
+    console.error(`main.ts: dossier.json is ${dossierBytes.toLocaleString('en-US')} bytes (max 1,572,864)`);
+    process.exitCode = 1;
+    return;
+  }
+  let dossier: { text?: string; images?: unknown[] };
+  try {
+    dossier = JSON.parse(readFileSync(dossierPath, 'utf8')) as typeof dossier;
+  } catch {
+    console.error('main.ts: dossier.json does not parse as JSON');
+    process.exitCode = 1;
+    return;
+  }
+  if (typeof dossier.text !== 'string' || !dossier.text.includes('## Game')) {
+    console.error('main.ts: dossier.json holds no Game block');
+    process.exitCode = 1;
+    return;
+  }
+  const indexBytes = statSync(join(outDir, 'game', 'index.html')).size;
+  const shotCount = readdirSync(join(outDir, 'screenshots')).filter((n) => !n.startsWith('.')).length;
+  console.log(
+    `main.ts: wrote ${dossierBytes.toLocaleString('en-US')} byte dossier.json, ` +
+      `${indexBytes.toLocaleString('en-US')} byte game/index.html, ${shotCount} screenshot(s)`,
+  );
 }
 
 // ---- dossier refusals: this block is the same in every make.fun game and app kit's main.ts ----
